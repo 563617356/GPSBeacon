@@ -1,0 +1,85 @@
+name: Build GPSBeacon IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Select Xcode with matching simulator runtime
+        run: |
+          set -uo pipefail
+          xcodebuild -downloadPlatform iOS
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project GPSBeacon.xcodeproj \
+            -scheme GPSBeacon \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/GPSBeacon.app"
+          test -d "$APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          ditto "$APP" build/Payload/GPSBeacon.app
+          (cd build && zip -qr GPSBeacon.ipa Payload)
+          ls -lh build/GPSBeacon.ipa
+          shasum -a 256 build/GPSBeacon.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPSBeacon-unsigned-IPA
+          path: build/GPSBeacon.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${{ github.repository }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+          else
+            tag="latest"
+          fi
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release upload "$tag" build/GPSBeacon.ipa --clobber --repo "$repo"
+          else
+            gh release create "$tag" build/GPSBeacon.ipa --title "$tag" --generate-notes --repo "$repo"
+          fi
+          gh release view "$tag" --repo "$repo" --json tagName,url,assets
