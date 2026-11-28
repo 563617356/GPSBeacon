@@ -45,12 +45,12 @@ public final class BeaconViewModel: NSObject, ObservableObject {
         }
 
         let characteristic = CBMutableCharacteristic(
-            type: BLEGPSProtocol.coordinateUUID,
+            type: CBUUID(nsuuid: BLEGPSProtocol.coordinateUUID),
             properties: [.notify],
             value: nil,
             permissions: []
         )
-        let service = CBMutableService(type: BLEGPSProtocol.serviceUUID, primary: true)
+        let service = CBMutableService(type: CBUUID(nsuuid: BLEGPSProtocol.serviceUUID), primary: true)
         service.characteristics = [characteristic]
         coordinateCharacteristic = characteristic
 
