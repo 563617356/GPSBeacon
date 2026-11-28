@@ -23,9 +23,26 @@ jobs:
       - name: Select Xcode with matching simulator runtime
         run: |
           set -uo pipefail
-          xcodebuild -downloadPlatform iOS
-          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
-          xcodebuild -version
+          runtimes=$(xcrun simctl list runtimes 2>/dev/null | grep -oE '\([0-9A-Z]{4,}\)' | tr -d '()' | sort -u || true)
+          selected=""
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            dev="$app/Contents/Developer"
+            sdkbuild=$("$dev/usr/bin/xcrun" --sdk iphoneos --show-sdk-build-version 2>/dev/null || true)
+            [ -n "$sdkbuild" ] || continue
+            echo "Checking $app (SDK $sdkbuild)"
+            if echo "$runtimes" | grep -qx "$sdkbuild"; then
+              selected="$dev"
+              break
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::warning::No matching simulator runtime; downloading iOS platform"
+            xcodebuild -downloadPlatform iOS || true
+            selected=$(xcode-select -p)
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$selected" xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
